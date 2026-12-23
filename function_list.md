@@ -55,6 +55,8 @@
 
 ## Plots
 
+`cliffplot_taxa_bars()`: Quickly create a formatted stacked bar plot of the top taxa
+
 `plot_dendrogram()`: Generate a dendrogram based on a dissimilarity matrix
 
 `plot_diversity()`: Plot diversity values
@@ -81,6 +83,8 @@
 `filter_samples_by_counts()`: Filter samples from a dataset based on number of sequences
 
 `match_datasets()`: Match up samples from two datasets
+
+`pool_samples()`: Pool (merge) samples in an mctoolsr dataset
 
 `rename_samples()`: Rename samples in an mctoolsr dataset
 

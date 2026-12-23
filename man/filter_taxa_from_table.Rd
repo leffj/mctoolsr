@@ -4,26 +4,59 @@
 \alias{filter_taxa_from_table}
 \title{Filter taxa from an individual taxa summary table}
 \usage{
-filter_taxa_from_table(tax_table, filter_thresh, taxa_to_keep, taxa_to_remove)
+filter_taxa_from_table(
+  tax_table,
+  filter_thresh,
+  taxa_to_keep,
+  taxa_to_remove,
+  min_percent_rel_abund,
+  min_samples,
+  min_percent_samples
+)
 }
 \arguments{
 \item{tax_table}{Input taxa summary table from
-\code{\link{summarize_taxonomy}} (dataframe).}
+\code{\link{summarize_taxonomy}} (dataframe). Values are assumed to be
+relative abundances (proportions between 0 and 1).}
 
-\item{filter_thresh}{Filter taxa less than this number based on mean table
-values.}
+\item{filter_thresh}{Filter taxa whose mean value across samples is less than
+this threshold (same units as the table, typically proportions 0–1).}
 
 \item{taxa_to_keep}{Keep only taxa that contain these names. Vector or
 string.}
 
 \item{taxa_to_remove}{Remove taxa that contain these names. Vector or string.}
+
+\item{min_percent_rel_abund}{Keep only taxa whose mean relative abundance
+across samples is at least this value, expressed as a percentage (0–100).
+For example, \code{0.1} keeps taxa present at >= 0.1\% mean relative
+abundance. Applied after \code{filter_thresh} if both are supplied.}
+
+\item{min_samples}{Keep only taxa that are present (value > 0) in at least
+this many samples. For example, \code{min_samples = 3} removes taxa seen
+in fewer than 3 samples.}
+
+\item{min_percent_samples}{Keep only taxa that are present (value > 0) in at
+least this percentage of samples (0–100). For example, \code{50} keeps
+taxa observed in at least half of all samples.}
 }
 \description{
-Can use one or more of the parameters to do filtering. Threshold 
-  filtering takes precidence over taxa filtering. If taxa to keep and taxa to
+Can use one or more of the parameters to do filtering. All
+  numeric thresholds are applied as an intersection (AND logic) — a taxon
+  must pass every supplied threshold to be retained. Threshold filtering
+  takes precedence over taxa name filtering. If taxa to keep and taxa to
   remove are both included, taxa to remove will be removed if the parameter
   entries conflict. Note that taxa string matching uses grep, so you can
   provide partial taxa strings. However, if there are multiple matches, all
-  matching taxa will be removed.
+  matching taxa will be removed or kept.
+}
+\examples{
+ts = summarize_taxonomy(fruits_veggies, level = 2)
+# keep taxa with >= 1\% mean relative abundance
+filter_taxa_from_table(ts, min_percent_rel_abund = 1)
+# keep taxa present in at least 50\% of samples
+filter_taxa_from_table(ts, min_percent_samples = 50)
+# keep taxa present in at least 5 samples
+filter_taxa_from_table(ts, min_samples = 5)
 }
 \concept{Taxonomy-based analyses}

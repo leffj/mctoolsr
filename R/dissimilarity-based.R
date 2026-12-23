@@ -8,16 +8,46 @@
 #' @description The default is to calculate Bray-Curtis dissimilarities after 
 #'   performing square-root transformations on the data. Send requests to add 
 #'   additional metrics.
-#' @param tax_table The taxa table.
+#' @param tax_table The taxa table. For the UniFrac methods, the row names must
+#'   match the tip labels in \code{tree}.
 #' @param method The method to use to calculate the dissimilarity metric. 
 #'   Available methods include: 'bray_sq_trans', 'bray', 'jaccard',
-#'   'sorensen'. Jaccard converts data to presence/absence before calculating
-#'   dissimilarity. Sorensen is the presence/absence version of bray.
+#'   'sorensen', 'unifrac', 'weighted_unifrac'. Jaccard converts data to
+#'   presence/absence before calculating dissimilarity. Sorensen is the
+#'   presence/absence version of bray. UniFrac methods require \code{tree}.
+#' @param tree The phylogenetic tree, as loaded by \code{\link{load_tree}}.
+#'   Required when \code{method} is 'unifrac' or 'weighted_unifrac' and ignored
+#'   otherwise. The tree must have branch lengths.
+#' @details 'unifrac' is unweighted (presence/absence) UniFrac: the fraction of
+#'   branch length that leads to taxa in only one of the two samples.
+#'   'weighted_unifrac' weights branches by differences in relative abundance and
+#'   is normalized to range from 0 to 1. These are the same definitions as the
+#'   defaults in the phyloseq package.
+#'
+#'   UniFrac values depend on where the tree is rooted. If the tree is unrooted,
+#'   it is rooted at its midpoint, with a message. To use another root, root the
+#'   tree first, for example with \code{\link[ape]{root}}. A few taxa on
+#'   very long branches can pull the midpoint toward them and make all weighted
+#'   values small, so check the tree for these. Tips that are not in
+#'   the taxa table are removed from the tree. Taxa that are not in the tree
+#'   cannot be used, so they are left out with a warning.
+#' @references Lozupone C, Knight R (2005) UniFrac: a new phylogenetic method
+#'   for comparing microbial communities. Appl Environ Microbiol 71:8228-8235.
+#'
+#'   Lozupone CA, Hamady M, Kelley ST, Knight R (2007) Quantitative and
+#'   qualitative beta diversity measures lead to different insights into factors
+#'   that structure microbial communities. Appl Environ Microbiol 73:1576-1585.
 #' @return A variable of class \code{dist}.
 #' @concept Dissimilarity calculation and manipulation
 #' @examples
 #' dm = calc_dm(fruits_veggies$data_loaded, method = "bray_sq_trans")
-calc_dm = function(tax_table, method = 'bray_sq_trans'){
+#' # UniFrac
+#' if (requireNamespace("ape", quietly = TRUE)) {
+#'   fv_rar = single_rarefy(fruits_veggies, 1000)
+#'   dm = calc_dm(fv_rar$data_loaded, method = "weighted_unifrac",
+#'                tree = fruits_veggies_OTUs_tree)
+#' }
+calc_dm = function(tax_table, method = 'bray_sq_trans', tree){
   # check for and warn about samples with no sequences
   if(min(colSums(tax_table)) == 0){
     warning('Some samples have no sequences. Samples with low sequence counts
@@ -34,6 +64,12 @@ calc_dm = function(tax_table, method = 'bray_sq_trans'){
     vegan::vegdist(t(tax_table), method = 'jaccard', binary = TRUE)
   } else if (method == 'sorensen') {
     vegan::vegdist(t(tax_table), method = 'bray', binary = TRUE)
+  } else if (method %in% c('unifrac', 'weighted_unifrac')) {
+    if (missing(tree)) {
+      stop(paste0('A phylogenetic tree is required for UniFrac. Provide it ',
+                  'using the "tree" argument (see load_tree()).'))
+    }
+    .calc_unifrac(tax_table, tree, weighted = method == 'weighted_unifrac')
   } else {
     stop(paste0('Invalid dissimilarity metric specified. See documentation ', 
                 'for allowable metrics.'))
@@ -79,21 +115,33 @@ calc_ordination = function(dm, ord_type, metadata_map, constrain_factor){
 }
 
 #' @title Generate an Ordination Plot
-#' @description Used to generate a plot from the output of \code{ 
+#' @description Used to generate a plot from the output of \code{
 #'   calc_ordination()}
 #' @param input The input dataset as loaded by \code{load_taxa_table()}.
 #' @param ordination_axes The output of \code{calc_ordination()}.
 #' @param color_cat The metadata map header used to color points.
 #' @param shape_cat The metadata map header used for points' shapes (optional).
-#' @param hulls Whether or not to include an outline around sample categories.
+#' @param hulls Whether or not to include a convex hull outline around each
+#'   sample category (default: \code{FALSE}).
+#' @param ellipses Whether or not to include 95\% confidence interval ellipses
+#'   around each sample category (default: \code{FALSE}). Ellipses are drawn
+#'   using \code{ggplot2::stat_ellipse} with a multivariate t-distribution.
+#'   Note that at least 3 samples per category are required to draw an ellipse;
+#'   categories with fewer samples are silently skipped by ggplot2.
+#'   \code{hulls} and \code{ellipses} can both be \code{TRUE} simultaneously.
+#' @param ellipse_conf The confidence level for the ellipses (default:
+#'   \code{0.95}).
 #' @param ... Additional arguments passed to ggplot2's \code{geom_point()}.
 #' @concept Plots
-#' @examples 
+#' @examples
 #' fvrar = single_rarefy(fruits_veggies, 100)
 #' ord = calc_ordination(calc_dm(fvrar$data_loaded), 'nmds')
 #' plot_ordination(fvrar, ord, 'Sample_type', 'Farm_type', hulls = TRUE)
+#' plot_ordination(fvrar, ord, 'Sample_type', ellipses = TRUE)
+#' plot_ordination(fvrar, ord, 'Sample_type', ellipses = TRUE, ellipse_conf = 0.9)
 plot_ordination = function(input, ordination_axes, color_cat, shape_cat,
-                           hulls = FALSE, ...) {
+                           hulls = FALSE, ellipses = FALSE,
+                           ellipse_conf = 0.95, ...) {
   if (missing(color_cat)) {
     warning('No mapping category to color by.')
     color_vec = rep('none', nrow(input$map_loaded))
@@ -104,17 +152,20 @@ plot_ordination = function(input, ordination_axes, color_cat, shape_cat,
   headers = colnames(to_plot)
   # hulls prep
   if (hulls) {
-    .find_hulls = function(df) {
-      df[chull(df),]
-    }
-    hull_vals = dplyr::do_(dplyr::group_by_(to_plot, "cat"), ~ .find_hulls(.))
+    hull_vals = dplyr::bind_rows(
+      lapply(split(to_plot, to_plot$cat), function(df) {
+        df[chull(df[, 1], df[, 2]), ]
+      })
+    )
   }
+  x_var <- rlang::sym(headers[1])
+  y_var <- rlang::sym(headers[2])
   # plot w/ shape
   if (!missing(shape_cat)) {
     to_plot = data.frame(to_plot, cat2 = input$map_loaded[, shape_cat])
-    p = ggplot2::ggplot(to_plot, ggplot2::aes_string(headers[1], headers[2]))
+    p = ggplot2::ggplot(to_plot, ggplot2::aes(x = !!x_var, y = !!y_var))
     p = p + ggplot2::geom_point(
-      ggplot2::aes_string(color = "cat", shape = "cat2"),
+      ggplot2::aes(color = cat, shape = cat2),
       ..., size = 3, alpha = 0.8
     )
     p = p + ggplot2::theme_bw()
@@ -123,9 +174,9 @@ plot_ordination = function(input, ordination_axes, color_cat, shape_cat,
     p = p + ggplot2::theme(legend.title = ggplot2::element_blank())
   }
   # plot without shape
-  else{
-    p = ggplot2::ggplot(to_plot, ggplot2::aes_string(headers[1], headers[2]))
-    p = p + ggplot2::geom_point(ggplot2::aes_string(color = "cat"),
+  else {
+    p = ggplot2::ggplot(to_plot, ggplot2::aes(x = !!x_var, y = !!y_var))
+    p = p + ggplot2::geom_point(ggplot2::aes(color = cat),
                                 ..., size = 3, alpha = 0.8)
     p = p + ggplot2::theme_bw()
     p = p + ggplot2::xlab(colnames(to_plot)[1]) +
@@ -135,8 +186,19 @@ plot_ordination = function(input, ordination_axes, color_cat, shape_cat,
   if (hulls) {
     p = p + ggplot2::geom_polygon(
       data = hull_vals,
-      ggplot2::aes_string(fill = "cat", color = "cat"),
+      ggplot2::aes(fill = cat, color = cat),
       alpha = 0.1
+    )
+    p = p + ggplot2::theme(legend.title = ggplot2::element_blank())
+  }
+  if (ellipses) {
+    p = p + ggplot2::stat_ellipse(
+      ggplot2::aes(color = cat, fill = cat),
+      geom = 'polygon',
+      type = 't',
+      level = ellipse_conf,
+      alpha = 0.1,
+      linetype = 'dashed'
     )
     p = p + ggplot2::theme(legend.title = ggplot2::element_blank())
   }
@@ -167,8 +229,8 @@ plot_nmds = function(dm, metadata_map = NULL, color_cat, shape_cat){
     points = data.frame(dm.mds$points, cat = color_vec, 
                         cat2 = metadata_map[, shape_cat])
     ggplot2::ggplot(points, 
-                    ggplot2::aes_string("MDS1", "MDS2", color = "cat", 
-                                        shape = "cat2")) +
+                    ggplot2::aes(x = MDS1, y = MDS2, color = cat, 
+                                 shape = cat2)) +
       ggplot2::geom_point(size = 3, alpha = 0.8) + 
       ggplot2::theme_bw() +
       ggplot2::scale_color_discrete('') + 
@@ -178,7 +240,7 @@ plot_nmds = function(dm, metadata_map = NULL, color_cat, shape_cat){
   else{
     points = data.frame(dm.mds$points, cat = color_vec)
     ggplot2::ggplot(points, 
-                    ggplot2::aes_string("MDS1", "MDS2", color = "cat")) +
+                    ggplot2::aes(x = MDS1, y = MDS2, color = cat)) +
       ggplot2::geom_point(size = 3, alpha = 0.8) + 
       ggplot2::theme_bw() +
       ggplot2::scale_color_discrete('') + 
@@ -225,18 +287,18 @@ plot_dendrogram = function(dm, metadata_map, labels, color_by,
   }
   p = ggplot2::ggplot()
   p = p + ggplot2::geom_segment(data = ddata$segments, 
-                                ggplot2::aes_string("x", "y", xend = "xend", 
-                                                    yend = "yend"))
+                                ggplot2::aes(x = x, y = y, xend = xend, 
+                                             yend = yend))
   if(!missing(color_by)) {
     p = p + ggplot2::geom_text(data = ddata$leaf_labels, 
-                               ggplot2::aes_string("x", "y", label = "leaf_labels", 
-                                            color = "sample_categories"), 
+                               ggplot2::aes(x = x, y = y, label = leaf_labels, 
+                                            color = sample_categories), 
                                ...,
                                hjust = 0, angle = -90)
   } else {
     p = p + ggplot2::geom_text(data = ddata$leaf_labels, 
-                               ggplot2::aes_string("x", "y", 
-                                                   label = "leaf_labels"), 
+                               ggplot2::aes(x = x, y = y, 
+                                            label = leaf_labels), 
                                ...,
                                color = 'black', hjust = 0, angle = -90)
   }
@@ -289,7 +351,7 @@ plot_dendrogram = function(dm, metadata_map, labels, color_by,
 #' dm = calc_dm(fruits_veggies$data_loaded)
 #' dm_cols = convert_dm_to_3_column(dm) 
 convert_dm_to_3_column = function(dm){
-  if(class(dm) == 'data.frame'){
+  if(inherits(dm, "data.frame")){
     dmat = as.dist(dm)
   }
   else{
@@ -406,6 +468,10 @@ calc_mean_dissimilarities = function(dm, metadata_map, summarize_by_factor,
   # list sample 1 and sample 2 factor categories in new clmns
   dm_clmns_wCat = add_metadata_to_dm_clmns(dm_clmns, metadata_map, 
                                            summarize_by_factor)
+  # compare categories as text. As factors, the two columns can have different
+  # levels (e.g. if a category has only one sample), which causes an error
+  dm_clmns_wCat[, 4] = as.character(dm_clmns_wCat[, 4])
+  dm_clmns_wCat[, 5] = as.character(dm_clmns_wCat[, 5])
   # only take samples in mapping file
   dm_clmns_wCat = dm_clmns_wCat[!is.na(dm_clmns_wCat[, 4]) &
                                   !is.na(dm_clmns_wCat[, 5]),]
@@ -452,7 +518,8 @@ calc_mean_dissimilarities = function(dm, metadata_map, summarize_by_factor,
 #' calc_pairwise_permanovas(dm, fruits_veggies$map_loaded, "Sample_type")
 calc_pairwise_permanovas = function (dm, metadata_map, compare_header, n_perm)
 {
-  comp_var = metadata_map[, compare_header]
+  # convert to factor since text columns are not factors by default in R >= 4.0
+  comp_var = droplevels(as.factor(metadata_map[, compare_header]))
   comp_pairs = combn(levels(comp_var), 2)
   pval = c()
   R2 = c()
@@ -463,18 +530,17 @@ calc_pairwise_permanovas = function (dm, metadata_map, compare_header, n_perm)
     dm_w_map_filt = mctoolsr::filter_dm(dm_w_map, filter_cat = "in_pair",
                                         keep_vals = TRUE)
     if (!missing(n_perm)) {
-      m = vegan::adonis(dm_w_map_filt$dm_loaded ~ dm_w_map_filt$map_loaded[, compare_header],
-                        permutations = n_perm)
+      m = vegan::adonis2(dm_w_map_filt$dm_loaded ~ dm_w_map_filt$map_loaded[, compare_header],
+                         permutations = n_perm)
     } else {
-      m = vegan::adonis(dm_w_map_filt$dm_loaded ~ dm_w_map_filt$map_loaded[, compare_header])
+      m = vegan::adonis2(dm_w_map_filt$dm_loaded ~ dm_w_map_filt$map_loaded[, compare_header])
     }
     
-    pval = c(pval, m$aov.tab$`Pr(>F)`[1])
-    R2 = c(R2, m$aov.tab$R2[1])
+    pval = c(pval, m$`Pr(>F)`[1])
+    R2 = c(R2, m$R2[1])
   }
   results = data.frame(t(comp_pairs), R2, pval)
   results$pvalBon = pval * length(pval)
-  results$pvalFDR = round(pval * (length(pval) / rank(pval, ties.method = "average")),
-                          3)
+  results$pvalFDR = round(p.adjust(pval, method = 'fdr'), 3)
   results
 }

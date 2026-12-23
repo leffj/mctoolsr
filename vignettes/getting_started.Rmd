@@ -1,40 +1,47 @@
 ---
 title: "Getting Started with mctoolsr"
-author: "Jonathan W. Leff"
-date: "`r Sys.Date()`"
+author: "Jonathan W. Leff, Clifton P. Bueno de Mesquita"
+date: "2026-12-23"
 output: rmarkdown::html_vignette
 vignette: >
   %\VignetteIndexEntry{Getting Started with mctoolsr}
-  %\VignetteEngine{knitr::knitr}
-  %\usepackage[UTF-8]{inputenc}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
 ---
 
-**mctoolsr** is an **R** package developed to facilitate microbial community analyses. The current functions are meant to handle an input taxa (OTU) table in either biom or tab-delimited format and help streamline common (and more specialized) downstream analyses. It is under active development, so please submit bug reports and feature requests as indicated below.
+**mctoolsr** (pronounced M-C-tools-R) is an **R** package developed to facilitate microbial community analyses. The current functions are meant to handle an input taxa (OTU) table in either biom or tab-delimited format and help streamline common (and more specialized) downstream analyses. It is under active development, so please submit bug reports and feature requests as indicated below.
 
 This document serves as a brief introduction to using **mctoolsr**. This document will go through getting the package working and a few examples using the most popular functions.
+
+**See here for a list of current functions**: https://github.com/leffj/mctoolsr/blob/master/function_list.md
+
+### Other tutorials
+* [Modifying plot appearance](https://github.com/leffj/mctoolsr/blob/master/tutorials/modifying_plots.md)
 
 ### Getting and using **mctoolsr**
 
 **mctoolsr** is available on Github at: https://github.com/leffj/mctoolsr
 
-To use:
+To install:
 
 ```{r eval=FALSE}
 install.packages("devtools")
 devtools::install_github("leffj/mctoolsr")
 ```
 
+This also installs the other packages that **mctoolsr** needs, so the first installation can take several minutes.
+
 To use in a script, load and attach the package using:
 ```{r eval=FALSE}
 library(mctoolsr)
 ```
 ```{r include=FALSE}
-devtools::load_all(".")
+library(mctoolsr)
 ```
 
 ### Updating **mctoolsr**
 
-**mctoolsr** is under active devlopment. Update regularly to use the latest features and for bug fixes. You will have to load and attach as above after updating.
+**mctoolsr** is under active development. Update regularly to use the latest features and for bug fixes. You will have to load and attach as above after updating.
 
 ```{r eval=FALSE}
 devtools::install_github("leffj/mctoolsr")
@@ -44,19 +51,22 @@ devtools::install_github("leffj/mctoolsr")
 https://github.com/leffj/mctoolsr/issues
 
 
+### Citing
+Please simply cite the Github URL https://github.com/leffj/mctoolsr/ or check `citation("mctoolsr")` in R for more information.
+
+
 ### Examples
 
-Note that the following examples use an example dataset taken from a study examining the bacterial communities associated with fruits and vegetables ([Leff et al. 2013][ref1]). You can find this dataset in the mctoolsr/examples directory.    
+Note that the following examples use an example dataset taken from a study examining the bacterial communities associated with fruits and vegetables ([Leff et al. 2013][ref1]). The example files are in the package's inst/extdata directory, and the dataset is also available in R as `fruits_veggies` once the package is loaded.    
 
 
-#### Loading OTU tables and metadata
+#### Loading taxa tables and metadata
 
 You can load a taxa (i.e. OTU) table in biom format using the following approach. Note that you don't need to use `system.file()` when using your own filepaths -- just use the filepath directly. This function just helps your system find the example files.
 
 One of the nice things about loading your data this way is that all the sample IDs will be matched between your taxon table and metadata so that they will be in the same order and any sample IDs not present in one or the other will be dropped.
 
 You can optionally filter out samples of a specific type during this step, but this can also be done separately as shown here.
-
 
 ```{r}
 tax_table_fp = system.file('extdata', 'fruits_veggies_taxa_table_wTax.biom', 
@@ -70,9 +80,11 @@ The loaded data will consist of three parts:
 
 1. The taxon table itself: "data_loaded"
 2. The metadata: "map_loaded"
-3. The taxonomic classifiers (if provided in the biom file): "taxonomy_loaded"
+3. The taxonomic classifiers (if provided): "taxonomy_loaded"
 
-Any of these components can be quickly accessed using the '$' sign notation as shown in the next example.  
+Any of these components can be quickly accessed using the '$' sign notation as shown in the next example.
+
+You can load a tab-delimited (.txt) taxa table in the same way. Comment lines above the header row are detected automatically. If they are not detected correctly, use the `n_comment_lines` argument to specify how many there are.
 
 
 #### Returning numbers of sequences per sample
@@ -84,11 +96,26 @@ sort(colSums(input$data_loaded))
 ```  
 
 
-#### Rarefying
+#### Pooling samples
 
-As you can see from the previous example, we can rarefy (i.e. normalize for variable sequence depths) to 1000 sequences per sample without losing any samples. This can be done using the following command:
+If you sequenced the same sample more than once (e.g. sampleA and sampleA_duplicate in two different wells), you can combine them into one sample with `pool_samples()`. Add a metadata column where the samples to combine have the same value. For demonstration, this example treats ProA14 as a duplicate of ProA13.
 
 ```{r}
+input_dups = input
+input_dups$map_loaded$pool_id = row.names(input_dups$map_loaded)
+input_dups$map_loaded['ProA14', 'pool_id'] = 'ProA13'
+input_pooled = pool_samples(input_dups, 'pool_id')
+```
+
+By default, the counts of each taxon are summed. Use `pool_fun = 'mean'` to average them instead. It is best to pool samples before rarefying.
+
+
+#### Rarefying
+
+As you can see from the numbers of sequences per sample above, we can rarefy (i.e. normalize for variable sequence depths) to 1000 sequences per sample without losing any samples. This can be done using the following command. Rarefying selects sequences at random, so use `set.seed()` if you want to get the same result each time.
+
+```{r}
+set.seed(1)
 input_rar = single_rarefy(input, 1000)
 colSums(input_rar$data_loaded)
 ```  
@@ -103,55 +130,111 @@ tax_sum_phyla = summarize_taxonomy(input_rar, level = 2, report_higher_tax = FAL
 tax_sum_phyla[1:5, 1:8]
 ```  
 
-You can also quickly show differences in the relative abundances of taxanomic groups using a heatmap as shown below. We can easily see that mushrooms have a much lower relative abundance of Enterobacteriaceae than the other sample types.
+The quickest way to plot the taxonomic composition of your samples is `cliffplot_taxa_bars()`. It summarizes the data at the level you choose and plots the 12 most abundant taxa. The most abundant taxa are at the bottom. Unclassified taxa and all remaining taxa ("Other") are shown in grey at the top.
 
-```{r, fig.width = 6}
+```{r, fig.height=4.5, fig.width=6}
+cliffplot_taxa_bars(input_rar, level = 5, variable = 'Sample_type')
+```
+
+For more control, such as the number of taxa shown, use `plot_taxa_bars()` with the output of `summarize_taxonomy()`.
+
+You can also quickly show differences in the relative abundances of taxonomic groups using a heatmap as shown below. We can easily see that mushrooms have a much lower relative abundance of Enterobacteriaceae than the other sample types.
+
+```{r, fig.height=4, fig.width=6}
 tax_sum_families = summarize_taxonomy(input_rar, level = 5, report_higher_tax = FALSE)
 plot_ts_heatmap(tax_sum_families, input_rar$map_loaded, 0.01, 'Sample_type', custom_sample_order = c('Lettuce', 'Spinach', 'Strawberries', 'Mushrooms'))
 ```
 
+
 #### Calculating a dissimilarity matrix
 
-For dissimilarity-based analyses such as ordinations and PERMANOVA, it is necessary to calculate a dissimilarity matrix. There is currently support for Bray-Curtis dissimilarities based on square-root transformed data. This is a widely used dissimilarity metric for these analyses, but others will be added as requested.
+For dissimilarity-based analyses such as ordinations and PERMANOVA, it is necessary to calculate a dissimilarity matrix. By default, `calc_dm()` calculates Bray-Curtis dissimilarities based on square-root transformed data, which is widely used for these analyses. Use the `method` argument to choose another metric: `'bray'` (no transformation), `'jaccard'`, or `'sorensen'`. Jaccard and Sorensen are based on presence/absence. UniFrac is also available if you have a phylogenetic tree (see below).
 
 ```{r}
 dm = calc_dm(input_rar$data_loaded)
-```  
+```
+
+For UniFrac, use `method = 'unifrac'` (unweighted) or `method = 'weighted_unifrac'` and provide a tree. The tip labels of the tree must match the taxa IDs in your taxa table. If the tree is unrooted, it is rooted at its midpoint.
+
+```{r}
+tree_fp = system.file('extdata', 'fruits_veggies_taxa.tre', package = 'mctoolsr')
+tree = load_tree(tree_fp)
+dm_unifrac = calc_dm(input_rar$data_loaded, method = 'weighted_unifrac', tree = tree)
+```
 
 
 #### Plotting an ordination
 
 There are two ways to plot ordinations in **mctoolsr**. The multistep way is shown here, but there is also a shortcut using the `plot_nmds()` function.
 
-```{r fig.width = 4}
+```{r fig.width = 6, results = 'hide'}
 ord = calc_ordination(dm, 'nmds')
 plot_ordination(input_rar, ord, 'Sample_type', 'Farm_type', hulls = TRUE)
-```  
+```
+
+You can also show 95% confidence ellipses instead of (or in addition to) hulls. Use `ellipse_conf` to change the confidence level.
+
+```{r fig.width = 6}
+plot_ordination(input_rar, ord, 'Sample_type', ellipses = TRUE)
+```
+
+
+#### Testing for differences between sample types
+
+Use `calc_pairwise_permanovas()` to test whether community composition differs between each pair of sample types. This runs a PERMANOVA for each pair and corrects the p values for multiple comparisons.
+
+```{r}
+calc_pairwise_permanovas(dm, input_rar$map_loaded, 'Sample_type')
+```
 
 
 #### Filtering samples
 
 It is easy to filter samples from your dataset in **mctoolsr**. You can specify to remove samples meeting a specified condition in the metadata or keep those samples. In the example below, lettuce samples are removed, and the ordination is plotted again.
 
-```{r fig.width = 4}
+```{r fig.width = 6, results = 'hide'}
 input_rar_filt = filter_data(input_rar, 'Sample_type', filter_vals = 'Lettuce')
 dm = calc_dm(input_rar_filt$data_loaded)
 ord = calc_ordination(dm, 'nmds')
 plot_ordination(input_rar_filt, ord, 'Sample_type', 'Farm_type', hulls = TRUE)
-```  
+```
+
+To filter on more than one metadata category at once, use `multi_filter` and list the values to keep in each category. Samples must match all of the categories.
+
+```{r}
+input_org = filter_data(input_rar, multi_filter = list(
+  Sample_type = c('Spinach', 'Strawberries'), Farm_type = 'Organic'
+))
+input_org$map_loaded
+```
 
 
 #### Filtering taxa
 
-There are multiple taxa filtering options in **mctoolsr**. This example shows how to explore the proteobacteria sequences across the samples. Taxa can also be filtered based on their relative abundance.
+There are multiple taxa filtering options in **mctoolsr**. This example shows how to explore the proteobacteria sequences across the samples.
 
-```{r fig.width = 4}
+```{r}
 input_proteobact = filter_taxa_from_input(input, taxa_to_keep = 'p__Proteobacteria')
 sort(colSums(input_proteobact$data_loaded))
 input_proteobact_rar = single_rarefy(input_proteobact, 219)
+```
+
+```{r fig.width = 6, results = 'hide'}
 plot_nmds(calc_dm(input_proteobact_rar$data_loaded), metadata_map = input_proteobact_rar$map_loaded, 
           color_cat = 'Sample_type')
-```  
+```
+
+You can also remove rare taxa. Taxa must pass all of the thresholds you provide:
+
+* `min_reads`: total number of reads across all samples
+* `min_samples`: number of samples the taxon is found in
+* `min_percent_samples`: percentage of samples the taxon is found in
+* `min_percent_rel_abund`: mean percent relative abundance
+
+```{r}
+input_common = filter_taxa_from_input(input, min_reads = 10, min_percent_samples = 25)
+nrow(input_common$data_loaded)
+```
 
 
 #### Taxa based exploration
@@ -164,14 +247,39 @@ taxa_summary_by_sample_type(tax_sum_families, input_rar_filt$map_loaded,
                             type_header = 'Sample_type', filter_level = 0.05, test_type = 'KW')
 ```
 
-This analysis demonstrates that Pseudomonadaceae and Sphingobacteriaceae tend to have higher relative abundances on mushrooms than spinach and strawberries. The p values are based on Kruskal-Wallis tests and two different corrections are reported to deal with the multiple comparisons (Bonferroni and FDR). Rare taxa are filtered out using the `filter_level` peramter. The values indicated under the sample types are mean relative abundances.    
+This analysis demonstrates that Pseudomonadaceae and Sphingobacteriaceae tend to have higher relative abundances on mushrooms than spinach and strawberries. The p values are based on Kruskal-Wallis tests and two different corrections are reported to deal with the multiple comparisons (Bonferroni and FDR). Rare taxa are filtered out using the `filter_level` parameter. The values indicated under the sample types are mean relative abundances.    
+
+
+You can also test whether taxa are correlated with a continuous variable using `test_type = 'spearman'` or `'pearson'`. Usually this would be a measured variable in your metadata, such as pH. The example dataset does not have one, so here we use the Shannon diversity of each sample.
+
+```{r, warning = FALSE}
+input_rar$map_loaded$shannon = calc_diversity(input_rar$data_loaded, 'shannon')
+tax_sum_phyla_common = filter_taxa_from_table(tax_sum_phyla, min_percent_rel_abund = 1)
+taxa_summary_by_sample_type(tax_sum_phyla_common, input_rar$map_loaded,
+                            type_header = 'shannon', test_type = 'spearman')
+```
+
+The `rho` column shows the direction and strength of each correlation (this column is called `r` when using Pearson). With Spearman, R may warn that it "cannot compute exact p-value with ties". This is common with taxa data because many samples have a value of 0, and it means that approximate p values are reported.
+
+If your samples are grouped, such as multiple samples from each site or subject, use a mixed effects model instead with `test_type = 'lmer'`. Provide the metadata category for the random effect with `grouping_factor`. By default, this is a linear mixed effects model. Because relative abundances are proportions, you can also use beta regression with `family = 'beta'`. Beta regression needs relative abundances, so use the default `relative = TRUE` in `summarize_taxonomy()`. It cannot use zeros, so set `ZI = TRUE` to use a zero-inflated model if some taxa are absent from some samples.
+
+You can also filter out rare taxa here, using the same arguments as `filter_taxa_from_input()`. This example only tests phyla found in at least 75% of the samples.
+
+```{r}
+taxa_summary_by_sample_type(tax_sum_phyla, input_rar$map_loaded,
+                            type_header = 'shannon', test_type = 'lmer',
+                            grouping_factor = 'Sample_type', family = 'beta',
+                            ZI = TRUE, min_percent_samples = 75)
+```
+
+The `estimate` column is the slope. For beta regression, it is the change in the log odds of abundance for each one unit increase in the variable. The `note` column shows any problems with the model for that taxon. With `ZI = TRUE`, the results describe how abundance changes where a taxon is present, not whether it is present. These models can give p values that are too small for taxa that are absent from many samples, so filter those taxa out first, especially if you have few samples.
 
 
 #### Calculating mean dissimilarities
 
-Sometimes it is necessary to calculate mean dissimilarities. This is important in cases where sample types are pseudoreplecated. This is not the case here, but this example demonstrates this functionality.
+Sometimes it is necessary to calculate mean dissimilarities. This is important in cases where sample types are pseudoreplicated. This is not the case here, but this example demonstrates this functionality.
 
-```{r fig.width = 4}
+```{r fig.width = 6, results = 'hide', warning = FALSE}
 dm = calc_dm(input_rar_filt$data_loaded)
 dm_aggregated = calc_mean_dissimilarities(dm, input_rar_filt$map_loaded, 
                                           'Sample_Farming', return_map = TRUE)
@@ -180,12 +288,12 @@ plot_ordination(dm_aggregated, ord, color_cat = 'Sample_type')
 ```
 
 
-#### Exporting an OTU table
+#### Exporting a taxa table
 
-OTU tables that have been edited in **mctoolsr* can be exported in text (tab delimited) format for later use. Use this function:
+Taxa tables that have been edited in **mctoolsr** can be exported in text (tab delimited) format for later use. Use this function:
 
 ```{r eval=FALSE}
-export_otu_table(input_rar_filt, "export/path/otu_table_export.txt")
+export_taxa_table(input_rar_filt, "export/path/otu_table_export.txt")
 ```
 
 

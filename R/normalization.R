@@ -48,7 +48,7 @@ calc_taxa_means = function(input, summarize_by_factor, metadata_map) {
       tapply(x, metadata_map[, summarize_by_factor], mean)
     })))
   }
-  if(class(input) == 'list') {
+  if(is.list(input) && !is.data.frame(input)) {
     tt_means = .calc_tt_means(input$data_loaded, input$map_loaded, 
                               summarize_by_factor)
     mean_map = .summarize_map(input$map_loaded, summarize_by_factor)
@@ -57,7 +57,7 @@ calc_taxa_means = function(input, summarize_by_factor, metadata_map) {
     if(!is.null(input$taxonomy_loaded)) {
       c(output, list(taxonomy_loaded = input$taxonomy_loaded))
     } else output
-  } else if(class(input) == 'data.frame') {
+  } else if(is.data.frame(input)) {
     taxa_table_means = .calc_tt_means(input, metadata_map, summarize_by_factor)
     mean_map = .summarize_map(metadata_map, summarize_by_factor)
     .match_data_components(taxa_table_means, mean_map, NULL)

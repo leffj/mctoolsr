@@ -29,26 +29,33 @@ core_taxa = function(input, type_header, prop_types = 1, prop_reps = 0.5) {
   # indicate taxa that are present within greater than or equal to <prop_reps> of replicates
   df = as.data.frame(t(input$data_loaded))
   df$type = input$map_loaded[, type_header]
-  df_m = reshape2::melt(df, id.vars = 'type', variable.name = 'OTU_ID')
+  df_m = tidyr::pivot_longer(df, cols = -type, names_to = 'OTU_ID',
+                             values_to = 'value')
   gt_0 = function(x) sum(x > 0)
-  by_type = dplyr::summarise_(
-    dplyr::group_by_(df_m, "type", "OTU_ID"),
-    reps = ~ length(value), reps_obs = ~ gt_0(value),
-    mean_val = ~ mean(value)
+  by_type = dplyr::summarise(
+    dplyr::group_by(df_m, type, OTU_ID),
+    reps = length(value), reps_obs = gt_0(value),
+    mean_val = mean(value),
+    .groups = 'drop'
   )
-  by_type = dplyr::mutate_(by_type, prop_reps_obs = ~ reps_obs / reps,
-                          obs = ~ prop_reps_obs >= prop_reps)
+  by_type = dplyr::mutate(by_type, prop_reps_obs = reps_obs / reps,
+                          obs = prop_reps_obs >= prop_reps)
   # indicate taxa that are core across sample types
   # calc proportion of sample types that observed each OTU
-  by_OTU = dplyr::summarise_(dplyr::group_by_(by_type, "OTU_ID"),
-                            prop_sample_types = ~ sum(obs) / length(obs))
+  by_OTU = dplyr::summarise(dplyr::group_by(by_type, OTU_ID),
+                             prop_sample_types = sum(obs) / length(obs),
+                             .groups = 'drop')
   # add on mean values
-  means = reshape2::dcast(by_type, OTU_ID ~ type, value.var = 'mean_val')
-  if (!identical(by_OTU$OTU_ID, means$OTU_ID))
-    stop('Unknown error.')
-  by_OTU = cbind(by_OTU, means[, 2:ncol(means)])
+  means = tidyr::pivot_wider(by_type[, c('OTU_ID', 'type', 'mean_val')],
+                             names_from = 'type', values_from = 'mean_val')
+  means = as.data.frame(means)
+  row.names(means) = means$OTU_ID
+  means = means[, -1, drop = FALSE]
+  by_OTU = as.data.frame(by_OTU)
+  row.names(by_OTU) = by_OTU$OTU_ID
+  by_OTU = cbind(by_OTU, means[by_OTU$OTU_ID, , drop = FALSE])
   # return core with taxonomy (if provided)
-  core = as.data.frame(dplyr::filter_(by_OTU, ~ prop_sample_types >= prop_types))
+  core = as.data.frame(dplyr::filter(by_OTU, prop_sample_types >= prop_types))
   if (is.null(input$taxonomy_loaded))
     core
   else {
@@ -277,35 +284,33 @@ calc_taxa_changes = function(ts, metadata_map, block_header,
   if(!missing(zero_substitute)) ts[ts == 0] = zero_substitute
   # block control means
   ts2 = dplyr::mutate(ts, Taxon = row.names(ts))
-  ts_melt = reshape2::melt(
-    ts2, id.vars = 'Taxon',
-    value.name = 'Relative_abundance',
-    variable.name = 'Sample_ID'
+  ts_melt = tidyr::pivot_longer(
+    ts2, cols = -Taxon,
+    names_to = 'Sample_ID',
+    values_to = 'Relative_abundance'
   )
+  ts_melt = as.data.frame(ts_melt)
   ts_melt$block = metadata_map[match(ts_melt$Sample_ID, row.names(metadata_map)),
                                block_header]
   ts_melt$Tx = metadata_map[match(ts_melt$Sample_ID, row.names(metadata_map)),
                             treatment_header]
   ts_melt_filt = ts_melt[ts_melt$Tx == control_label, ]
-  # ts_melt_filt = dplyr::filter_(ts_melt, lazyeval::interp("Tx == control_label"), control_label = control_label)
-  control_means = dplyr::summarise_(dplyr::group_by_(ts_melt_filt, "Taxon", "block"),
-                                    mean_RA = "mean(Relative_abundance)")
+  control_means = dplyr::summarise(
+    dplyr::group_by(ts_melt_filt, Taxon, block),
+    mean_RA = mean(Relative_abundance),
+    .groups = 'drop'
+  )
   # calc percent change
   ts_melt$block_control_mean =
     control_means$mean_RA[match(
       paste0(ts_melt$block, ts_melt$Taxon),
       paste0(control_means$block, control_means$Taxon)
     )]
-  ts_melt =
-    dplyr::mutate_(
-      ts_melt,
-      pct_change =
-        paste0(
-          "(Relative_abundance - block_control_mean) /",
-          "block_control_mean * 100"
-        ), 
-      log2ratio = "log(Relative_abundance / block_control_mean,
-                      base = 2)"
-    )
+  ts_melt = dplyr::mutate(
+    ts_melt,
+    pct_change = (Relative_abundance - block_control_mean) /
+      block_control_mean * 100,
+    log2ratio = log(Relative_abundance / block_control_mean, base = 2)
+  )
   ts_melt
 }

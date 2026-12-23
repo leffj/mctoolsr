@@ -4,15 +4,21 @@
 \alias{calc_dm}
 \title{Calculate a dissimilarity matrix from a taxa table}
 \usage{
-calc_dm(tax_table, method = "bray_sq_trans")
+calc_dm(tax_table, method = "bray_sq_trans", tree)
 }
 \arguments{
-\item{tax_table}{The taxa table.}
+\item{tax_table}{The taxa table. For the UniFrac methods, the row names must
+match the tip labels in \code{tree}.}
 
 \item{method}{The method to use to calculate the dissimilarity metric. 
 Available methods include: 'bray_sq_trans', 'bray', 'jaccard',
-'sorensen'. Jaccard converts data to presence/absence before calculating
-dissimilarity. Sorensen is the presence/absence version of bray.}
+'sorensen', 'unifrac', 'weighted_unifrac'. Jaccard converts data to
+presence/absence before calculating dissimilarity. Sorensen is the
+presence/absence version of bray. UniFrac methods require \code{tree}.}
+
+\item{tree}{The phylogenetic tree, as loaded by \code{\link{load_tree}}.
+Required when \code{method} is 'unifrac' or 'weighted_unifrac' and ignored
+otherwise. The tree must have branch lengths.}
 }
 \value{
 A variable of class \code{dist}.
@@ -22,7 +28,36 @@ The default is to calculate Bray-Curtis dissimilarities after
   performing square-root transformations on the data. Send requests to add 
   additional metrics.
 }
+\details{
+'unifrac' is unweighted (presence/absence) UniFrac: the fraction of
+  branch length that leads to taxa in only one of the two samples.
+  'weighted_unifrac' weights branches by differences in relative abundance and
+  is normalized to range from 0 to 1. These are the same definitions as the
+  defaults in the phyloseq package.
+
+  UniFrac values depend on where the tree is rooted. If the tree is unrooted,
+  it is rooted at its midpoint, with a message. To use another root, root the
+  tree first, for example with \code{\link[ape]{root}}. A few taxa on
+  very long branches can pull the midpoint toward them and make all weighted
+  values small, so check the tree for these. Tips that are not in
+  the taxa table are removed from the tree. Taxa that are not in the tree
+  cannot be used, so they are left out with a warning.
+}
 \examples{
 dm = calc_dm(fruits_veggies$data_loaded, method = "bray_sq_trans")
+# UniFrac
+if (requireNamespace("ape", quietly = TRUE)) {
+  fv_rar = single_rarefy(fruits_veggies, 1000)
+  dm = calc_dm(fv_rar$data_loaded, method = "weighted_unifrac",
+               tree = fruits_veggies_OTUs_tree)
+}
+}
+\references{
+Lozupone C, Knight R (2005) UniFrac: a new phylogenetic method
+  for comparing microbial communities. Appl Environ Microbiol 71:8228-8235.
+
+  Lozupone CA, Hamady M, Kelley ST, Knight R (2007) Quantitative and
+  qualitative beta diversity measures lead to different insights into factors
+  that structure microbial communities. Appl Environ Microbiol 73:1576-1585.
 }
 \concept{Dissimilarity calculation and manipulation}

@@ -22,8 +22,16 @@
 #'   these values.
 #' @param taxa_fp [OPTIONAL] If taxonomy is not contained in the taxa table, you
 #'   can supply a tab-delimited file with the taxon ID in the first column and
-#'   the taxonomy in the second column. It assumes no header line in the file. 
+#'   the taxonomy in the second column. It assumes no header line in the file.
 #'   Lines beginning with '#' are ignored.
+#' @param n_comment_lines [OPTIONAL] The number of comment lines preceding the
+#'   header row in a tab-delimited taxa table. When \code{NULL} (the default),
+#'   the number is auto-detected by counting consecutive lines at the top of the
+#'   file that begin with \code{#}, not counting the header row itself (e.g.
+#'   \code{#OTU ID}). Supply an integer (e.g. \code{0}, \code{1},
+#'   \code{2}) to override auto-detection — useful when comment lines do not
+#'   start with \code{#} or when auto-detection gives the wrong result. Ignored
+#'   for biom-format input.
 #' @return A list variable with (1) the loaded taxa table, (2) the loaded 
 #'   mapping file, and optionally (3) the loaded taxonomy.
 #' @concept Load external data
@@ -32,31 +40,61 @@
 #' load_taxa_table("filepath_to_taxa_table.txt", "filepath_to_mapping_file.txt",
 #'   "sample_type", filter_vals = "blank")
 #' }
-load_taxa_table = function(tab_fp, map_fp, filter_cat, filter_vals, keep_vals, 
-                           taxa_fp) {
+load_taxa_table = function(tab_fp, map_fp, filter_cat, filter_vals, keep_vals,
+                           taxa_fp, n_comment_lines = NULL) {
   # load data
   if (tools::file_ext(tab_fp) == 'biom') {
     if (!requireNamespace("biomformat", quietly = TRUE)) {
-      stop(paste0("'biomformat' package needs to be installed to load a ", 
+      stop(paste0("'biomformat' package needs to be installed to load a ",
                   "biom table. Install it using bioconductor."), call. = FALSE)
     }
-    data_b = biomformat::read_biom(tab_fp)
+    # some builds of biomformat need this package without declaring it, so it is
+    # a dependency of mctoolsr even though its functions are not used directly
+    requireNamespace("SummarizedExperiment", quietly = TRUE)
+    data_b = tryCatch(biomformat::read_biom(tab_fp), error = function(e) {
+      if (grepl('unable to load required package', conditionMessage(e))) {
+        stop(paste0("The 'biomformat' package could not load a package it ",
+                    "needs. To fix this, run ",
+                    "BiocManager::install('SummarizedExperiment'), then ",
+                    "restart R. Original error: ", conditionMessage(e)),
+             call. = FALSE)
+      }
+      stop(e)
+    })
     data = as.data.frame(as.matrix(biomformat::biom_data(data_b)))
     data_taxonomy = .compile_taxonomy(data_b)
   }
   else if (tools::file_ext(tab_fp) == 'txt') {
-    if (readChar(tab_fp, nchars = 4) == "#OTU") {
-      data = read.table(
-        tab_fp, sep = '\t', comment.char = '', header = TRUE,
-        check.names = FALSE, row.names = 1, quote = "\""
-      )
+    # determine how many lines to skip before the header row
+    if (!is.null(n_comment_lines)) {
+      # user-supplied: trust it directly
+      skip_lines = n_comment_lines
     } else {
-      data = read.table(
-        tab_fp, sep = '\t', skip = 1, comment.char = '',
-        header = TRUE, check.names = FALSE, row.names = 1,
-        quote = "\""
-      )
+      # auto-detect: count leading lines that start with '#'. The header row
+      # itself often starts with '#' (e.g. '#OTU ID'), so if the last of these
+      # lines has as many tab-separated fields as the first data row, it is the
+      # header and must not be skipped.
+      n_tabs = function(x) lengths(regmatches(x, gregexpr('\t', x, fixed = TRUE)))
+      con = file(tab_fp, open = 'r')
+      skip_lines = 0
+      last_line = ''
+      while (TRUE) {
+        line = readLines(con, n = 1, warn = FALSE)
+        if (length(line) == 0 || !startsWith(line, '#')) break
+        skip_lines = skip_lines + 1
+        last_line = line
+      }
+      close(con)
+      if (skip_lines > 0 && n_tabs(last_line) > 0 &&
+          (length(line) == 0 || n_tabs(last_line) == n_tabs(line))) {
+        skip_lines = skip_lines - 1
+      }
     }
+    data = read.table(
+      tab_fp, sep = '\t', skip = skip_lines, comment.char = '',
+      header = TRUE, check.names = FALSE, row.names = 1,
+      quote = "\""
+    )
     if (names(data)[ncol(data)] == 'taxonomy') {
       data_taxonomy = .parse_taxonomy(data$taxonomy)
       if (!is.null(data_taxonomy)) {
@@ -95,7 +133,7 @@ load_taxa_table = function(tab_fp, map_fp, filter_cat, filter_vals, keep_vals,
     message = function(c)
       conditionMessage(c)
   )
-  if (class(map) != 'data.frame') {
+  if (!is.data.frame(map)) {
     warning(
       paste0(
         'Problem loading mapping file. Note that the mapping file ',
@@ -221,7 +259,11 @@ load_2_dms = function(dm1_fp, dm2_fp, map_fp, filter_cat, filter_vals, keep_vals
 
 #' @title Filter samples from dataset
 #' @description Filter out or keep particular samples in a dataset based on
-#'   contextual metadata.
+#'   contextual metadata. Supports filtering on a single category (via
+#'   \code{filter_cat} / \code{filter_vals} / \code{keep_vals}) or on multiple
+#'   categories simultaneously (via \code{multi_filter}). When both
+#'   \code{filter_cat} and \code{multi_filter} are supplied, the single-category
+#'   filter is applied first and \code{multi_filter} is applied to the result.
 #' @param input The input dataset as loaded by \code{\link{load_taxa_table}}.
 #' @param filter_cat The map_fp header string for the factor you would like to
 #'   use to filter samples.
@@ -229,30 +271,59 @@ load_2_dms = function(dm1_fp, dm2_fp, map_fp, filter_cat, filter_vals, keep_vals
 #'   value) you would like to use to remove samples from the imported data.
 #' @param keep_vals Alternatively, keep only samples represented by these
 #'   values.
+#' @param multi_filter A named list for filtering on multiple metadata columns
+#'   simultaneously. Each element name must be a column header in the metadata
+#'   map, and each element value is a character vector of levels to
+#'   \strong{keep}. All conditions are applied as an intersection (AND logic),
+#'   so only samples that satisfy every condition are retained.
+#'   Example: \code{list(Fruit = "Pear", Root = c("Potato", "Carrot"))}.
+#'   Cannot be combined with \code{filter_vals} (use \code{keep_vals} in
+#'   \code{filter_cat} for a mix, or put everything in \code{multi_filter}).
 #' @return A list variable with (1) the loaded taxa table, (2) the loaded
 #'   mapping file, and optionally (3) the loaded taxonomy information.
 #' @concept Taxa table manipulation
 #' @examples
-#' \dontrun{
-#' ex_in_filt = filter_data(input = "example_input", filter_cat = "Sample_type",
-#'                          filter_vals = c("mushrooms", "strawberries"))
-#' }
-filter_data = function(input, filter_cat, filter_vals, keep_vals) {
+#' # single-category filter (original behaviour, unchanged)
+#' filter_data(fruits_veggies, filter_cat = 'Sample_type',
+#'             filter_vals = 'Mushrooms')
+#'
+#' # keep only Spinach and Strawberries samples from Organic farms
+#' filter_data(fruits_veggies,
+#'             multi_filter = list(Sample_type = c('Spinach', 'Strawberries'),
+#'                                 Farm_type   = 'Organic'))
+filter_data = function(input, filter_cat, filter_vals, keep_vals,
+                       multi_filter = NULL) {
+  map_f = input$map_loaded
+
+  # --- single-category filter (original behaviour) ---
   if (!missing(filter_cat)) {
-    map_f = .filt_map(input$map_loaded, filter_cat, filter_vals, keep_vals)
-  } else
-    map_f = input$map_loaded
-  # match up data from dissimilarity matrix with mapping file
+    map_f = .filt_map(map_f, filter_cat, filter_vals, keep_vals)
+  }
+
+  # --- multi-category filter ---
+  if (!is.null(multi_filter)) {
+    if (!is.list(multi_filter) || is.null(names(multi_filter))) {
+      stop('multi_filter must be a named list, e.g. list(Col1 = "val", Col2 = c("a","b")).')
+    }
+    bad_cols = setdiff(names(multi_filter), names(map_f))
+    if (length(bad_cols) > 0) {
+      stop(paste0('multi_filter column(s) not found in metadata map: ',
+                  paste(bad_cols, collapse = ', '), '.'))
+    }
+    for (col in names(multi_filter)) {
+      map_f = .filt_map(map_f, filter_cat = col, keep_vals = multi_filter[[col]])
+    }
+  }
+
+  # --- match filtered map back to taxa table ---
   if ('taxonomy_loaded' %in% names(input)) {
     matched_data = .match_data_components(input$data_loaded, map_f,
                                           input$taxonomy_loaded)
-    message(paste0(nrow(matched_data$map_loaded), ' samples remaining'))
-    matched_data
   } else {
     matched_data = .match_data_components(input$data_loaded, map_f, NULL)
-    message(paste0(nrow(matched_data$map_loaded), ' samples remaining'))
-    matched_data
   }
+  message(paste0(nrow(matched_data$map_loaded), ' samples remaining'))
+  matched_data
 }
 
 #' @title Filter samples from a dataset based on number of sequences
@@ -404,7 +475,7 @@ export_otu_table = function(input, out_fp, map_fp) {
 #' export_taxa_table(fruits_veggies, "exported_taxa_table", "exported_map_file")
 #' }
 export_taxa_table = function(input, out_fp, map_fp) {
-  if (class(input) == 'list') {
+  if (is.list(input) && !is.data.frame(input)) {
     table = input$data_loaded
     if (!is.null(input$taxonomy_loaded)) {
       taxonomy = apply(input$taxonomy_loaded, 1, paste, collapse = '; ')
@@ -414,7 +485,7 @@ export_taxa_table = function(input, out_fp, map_fp) {
       out_tab = data.frame(OTU_ID = row.names(table), table,
                            check.names = FALSE)
     }
-  } else if (class(input) == 'data.frame') {
+  } else if (is.data.frame(input)) {
     table = input
     if (!missing(map_fp)) {
       stop(
@@ -434,7 +505,7 @@ export_taxa_table = function(input, out_fp, map_fp) {
     append = TRUE
   ))
   if (!missing(map_fp)) {
-    if (class(map_fp) != 'character')
+    if (!is.character(map_fp))
       stop('map_fp must be a valid filepath.')
     map_file = data.frame(row.names(input$map_loaded), input$map_loaded,
                           check.names = FALSE)

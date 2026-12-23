@@ -11,14 +11,18 @@ filter_taxa_from_input(
   taxa_to_remove,
   at_spec_level,
   taxa_IDs_to_keep,
-  taxa_IDs_to_remove
+  taxa_IDs_to_remove,
+  min_reads,
+  min_percent_rel_abund,
+  min_samples,
+  min_percent_samples
 )
 }
 \arguments{
 \item{input}{Input data (a list variable) from \code{load_taxa_table()}.}
 
-\item{filter_thresh}{Filter OTUs less than this number based on mean OTU
-table values.}
+\item{filter_thresh}{Filter OTUs whose mean read count across samples is less
+than this number. Uses raw counts (same units as the taxa table).}
 
 \item{taxa_to_keep}{Keep only taxa that contain these names. Vector or string.}
 
@@ -31,14 +35,39 @@ column(s)).}
 \item{taxa_IDs_to_keep}{Keep only taxa with these IDs (row names).}
 
 \item{taxa_IDs_to_remove}{Remove taxa with these IDs (row names).}
+
+\item{min_reads}{Keep only taxa whose total read count summed across all
+samples is at least this value. For example, \code{min_reads = 10} removes
+any taxon with fewer than 10 total reads in the dataset.}
+
+\item{min_percent_rel_abund}{Keep only taxa whose mean relative abundance
+across samples is at least this value, expressed as a percentage (0–100).
+For example, \code{0.1} keeps taxa at >= 0.1\% mean relative abundance.
+Relative abundances are computed within this function from the raw counts.}
+
+\item{min_samples}{Keep only taxa that are present (count > 0) in at least
+this many samples. For example, \code{min_samples = 3} removes singletons
+and taxa seen in only 1 or 2 samples.}
+
+\item{min_percent_samples}{Keep only taxa that are present (count > 0) in at
+least this percentage of samples (0–100). For example, \code{50} keeps
+taxa observed in at least half of all samples.}
 }
 \description{
-Can use one or more of the parameters to do filtering. Threshold
-         filtering takes precidence over taxa filtering. If taxa to keep and
-         taxa to remove are both included, taxa to remove will be
-         removed if the parameter entries conflict. Taxa are found using
-         grep, so it is not necessary to use the entire names of taxa as long
-         as they are not ambiguous. Can filter using taxa IDs (i.e. row
-         names in taxa table).
+Can use one or more of the parameters to do filtering. All
+  numeric thresholds are applied as an intersection (AND logic) — a taxon
+  must pass every supplied threshold to be retained. Threshold filtering
+  takes precedence over taxa name filtering. If taxa to keep and taxa to
+  remove are both included, taxa to remove will be removed if the parameter
+  entries conflict. Taxa are found using grep, so it is not necessary to use
+  the entire names of taxa as long as they are not ambiguous. Can filter
+  using taxa IDs (i.e. row names in taxa table).
+}
+\examples{
+# keep taxa with at least 10 total reads
+filter_taxa_from_input(fruits_veggies, min_reads = 10)
+# keep taxa present in at least 25\% of samples with >= 0.1\% mean rel abund
+filter_taxa_from_input(fruits_veggies, min_percent_samples = 25,
+                       min_percent_rel_abund = 0.1)
 }
 \concept{Taxonomy-based analyses}

@@ -10,6 +10,8 @@ plot_ordination(
   color_cat,
   shape_cat,
   hulls = FALSE,
+  ellipses = FALSE,
+  ellipse_conf = 0.95,
   ...
 )
 }
@@ -22,17 +24,30 @@ plot_ordination(
 
 \item{shape_cat}{The metadata map header used for points' shapes (optional).}
 
-\item{hulls}{Whether or not to include an outline around sample categories.}
+\item{hulls}{Whether or not to include a convex hull outline around each
+sample category (default: \code{FALSE}).}
+
+\item{ellipses}{Whether or not to include 95\% confidence interval ellipses
+around each sample category (default: \code{FALSE}). Ellipses are drawn
+using \code{ggplot2::stat_ellipse} with a multivariate t-distribution.
+Note that at least 3 samples per category are required to draw an ellipse;
+categories with fewer samples are silently skipped by ggplot2.
+\code{hulls} and \code{ellipses} can both be \code{TRUE} simultaneously.}
+
+\item{ellipse_conf}{The confidence level for the ellipses (default:
+\code{0.95}).}
 
 \item{...}{Additional arguments passed to ggplot2's \code{geom_point()}.}
 }
 \description{
-Used to generate a plot from the output of \code{ 
+Used to generate a plot from the output of \code{
   calc_ordination()}
 }
 \examples{
 fvrar = single_rarefy(fruits_veggies, 100)
 ord = calc_ordination(calc_dm(fvrar$data_loaded), 'nmds')
 plot_ordination(fvrar, ord, 'Sample_type', 'Farm_type', hulls = TRUE)
+plot_ordination(fvrar, ord, 'Sample_type', ellipses = TRUE)
+plot_ordination(fvrar, ord, 'Sample_type', ellipses = TRUE, ellipse_conf = 0.9)
 }
 \concept{Plots}

@@ -9,7 +9,8 @@ plot_taxa_bars(
   metadata_map,
   type_header,
   num_taxa,
-  data_only = FALSE
+  data_only = FALSE,
+  abundance_order = TRUE
 )
 }
 \arguments{
@@ -26,11 +27,23 @@ will be grouped into "Other".}
 
 \item{data_only}{[OPTIONAL] Set to \code{TRUE} if you want the plotting data
 returned instead of the plot.}
+
+\item{abundance_order}{[OPTIONAL] If \code{TRUE} (default), taxa in the bars
+and legend are ordered from most abundant (bottom) to least abundant (top)
+based on their mean across all bars. The same order is used in every bar.
+Taxa that are unassigned at the plotted level (NA, "unclassified",
+"unassigned", or an empty name such as "f__") are placed above all assigned
+taxa, and "Other" is placed at the very top, regardless of their abundance.
+If \code{FALSE}, taxa are ordered alphabetically with "Other" at the bottom.}
 }
 \description{
 Stacked bar plots will be generated for each factor level
   indicated by \code{type_header} to display their taxonomic compositions.
   Only the top few taxa will be displayed as indicated by \code{num_taxa}.
   Mean values are calculated within the factor levels.
+}
+\examples{
+ts = summarize_taxonomy(fruits_veggies, level = 2, report_higher_tax = FALSE)
+plot_taxa_bars(ts, fruits_veggies$map_loaded, 'Sample_type', num_taxa = 6)
 }
 \concept{Plots}

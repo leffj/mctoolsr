@@ -27,7 +27,7 @@ plot_diversity(fv_rar, 'Sample_type', 'shannon')
 
 ![](modifying_plots_files/figure-html/unnamed-chunk-4-1.png) 
 
-If you want to change plot attributes (like colors), one option is to plot diveristy using the  function defaults, store to a new variable and then use ggplot2 functions to modify attributes.
+If you want to change plot attributes (like colors), one option is to plot diversity using the  function defaults, store to a new variable and then use ggplot2 functions to modify attributes.
 
 ```r
 # need to load ggplot2 package (install first if needed)

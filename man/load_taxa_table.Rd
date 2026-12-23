@@ -4,7 +4,15 @@
 \alias{load_taxa_table}
 \title{Load a taxa table for use with mctoolsr}
 \usage{
-load_taxa_table(tab_fp, map_fp, filter_cat, filter_vals, keep_vals, taxa_fp)
+load_taxa_table(
+  tab_fp,
+  map_fp,
+  filter_cat,
+  filter_vals,
+  keep_vals,
+  taxa_fp,
+  n_comment_lines = NULL
+)
 }
 \arguments{
 \item{tab_fp}{Taxa table filepath.}
@@ -23,8 +31,17 @@ these values.}
 
 \item{taxa_fp}{[OPTIONAL] If taxonomy is not contained in the taxa table, you
 can supply a tab-delimited file with the taxon ID in the first column and
-the taxonomy in the second column. It assumes no header line in the file. 
+the taxonomy in the second column. It assumes no header line in the file.
 Lines beginning with '#' are ignored.}
+
+\item{n_comment_lines}{[OPTIONAL] The number of comment lines preceding the
+header row in a tab-delimited taxa table. When \code{NULL} (the default),
+the number is auto-detected by counting consecutive lines at the top of the
+file that begin with \code{#}, not counting the header row itself (e.g.
+\code{#OTU ID}). Supply an integer (e.g. \code{0}, \code{1},
+\code{2}) to override auto-detection — useful when comment lines do not
+start with \code{#} or when auto-detection gives the wrong result. Ignored
+for biom-format input.}
 }
 \value{
 A list variable with (1) the loaded taxa table, (2) the loaded 

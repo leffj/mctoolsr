@@ -4,7 +4,7 @@
 \alias{filter_data}
 \title{Filter samples from dataset}
 \usage{
-filter_data(input, filter_cat, filter_vals, keep_vals)
+filter_data(input, filter_cat, filter_vals, keep_vals, multi_filter = NULL)
 }
 \arguments{
 \item{input}{The input dataset as loaded by \code{\link{load_taxa_table}}.}
@@ -17,6 +17,15 @@ value) you would like to use to remove samples from the imported data.}
 
 \item{keep_vals}{Alternatively, keep only samples represented by these
 values.}
+
+\item{multi_filter}{A named list for filtering on multiple metadata columns
+simultaneously. Each element name must be a column header in the metadata
+map, and each element value is a character vector of levels to
+\strong{keep}. All conditions are applied as an intersection (AND logic),
+so only samples that satisfy every condition are retained.
+Example: \code{list(Fruit = "Pear", Root = c("Potato", "Carrot"))}.
+Cannot be combined with \code{filter_vals} (use \code{keep_vals} in
+\code{filter_cat} for a mix, or put everything in \code{multi_filter}).}
 }
 \value{
 A list variable with (1) the loaded taxa table, (2) the loaded
@@ -24,12 +33,20 @@ A list variable with (1) the loaded taxa table, (2) the loaded
 }
 \description{
 Filter out or keep particular samples in a dataset based on
-  contextual metadata.
+  contextual metadata. Supports filtering on a single category (via
+  \code{filter_cat} / \code{filter_vals} / \code{keep_vals}) or on multiple
+  categories simultaneously (via \code{multi_filter}). When both
+  \code{filter_cat} and \code{multi_filter} are supplied, the single-category
+  filter is applied first and \code{multi_filter} is applied to the result.
 }
 \examples{
-\dontrun{
-ex_in_filt = filter_data(input = "example_input", filter_cat = "Sample_type",
-                         filter_vals = c("mushrooms", "strawberries"))
-}
+# single-category filter (original behaviour, unchanged)
+filter_data(fruits_veggies, filter_cat = 'Sample_type',
+            filter_vals = 'Mushrooms')
+
+# keep only Spinach and Strawberries samples from Organic farms
+filter_data(fruits_veggies,
+            multi_filter = list(Sample_type = c('Spinach', 'Strawberries'),
+                                Farm_type   = 'Organic'))
 }
 \concept{Taxa table manipulation}
