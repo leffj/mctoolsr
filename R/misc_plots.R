@@ -69,13 +69,19 @@ plot_venn_diagram = function(input, category, pres_thresh){
   }
   otu_RAs_t = as.data.frame(t(otu_RAs))
   otu_RAs_t$cat = input$map_loaded[, category]
-  otu_RAs_melted = reshape2::melt(otu_RAs_t, id.vars = 'cat')
-  otu_RAs_means = dplyr::summarize_(dplyr::group_by_(otu_RAs_melted, "variable", 
-                                                   "cat"), 
-                                   mean_RA = ~ mean(value))
+  otu_RAs_melted = tidyr::pivot_longer(otu_RAs_t, cols = -cat,
+                                       names_to = 'variable',
+                                       values_to = 'value')
+  otu_RAs_means = dplyr::summarize(
+    dplyr::group_by(otu_RAs_melted, variable, cat),
+    mean_RA = mean(value),
+    .groups = 'drop'
+  )
   # plot diagram, discount OTUs with relative abundances lower than threshold
-  otu_RAs_means_cast = reshape2::dcast(otu_RAs_means, variable ~ cat, 
-                                       value.var = 'mean_RA')
+  otu_RAs_means_cast = tidyr::pivot_wider(otu_RAs_means,
+                                          names_from = 'cat',
+                                          values_from = 'mean_RA')
+  otu_RAs_means_cast = as.data.frame(otu_RAs_means_cast)
   if(ncol(otu_RAs_means_cast) - 1 == 3){
     .venn_3cat(otu_RAs_means_cast, pres_thresh)
   } else if (ncol(otu_RAs_means_cast) - 1 == 4){

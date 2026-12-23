@@ -2,7 +2,8 @@
 % Please edit documentation in R/taxa_by_sample_type_functions.R
 \name{taxa_summary_by_sample_type}
 \alias{taxa_summary_by_sample_type}
-\title{Further summarize output from summarize_taxonomy by sample type}
+\title{Further summarize output from summarize_taxonomy by sample type or
+  continuous variable}
 \usage{
 taxa_summary_by_sample_type(
   taxa_smry_df,
@@ -13,38 +14,125 @@ taxa_summary_by_sample_type(
   grouping_factor,
   custom_test_function,
   smry_fun = mean,
-  out_fp
+  out_fp,
+  family = "gaussian",
+  ZI = FALSE,
+  min_reads,
+  min_percent_rel_abund,
+  min_samples,
+  min_percent_samples
 )
 }
 \arguments{
-\item{taxa_smry_df}{Taxa summary data frame.}
+\item{taxa_smry_df}{Taxa summary data frame (output of
+\code{\link{summarize_taxonomy}}).}
 
 \item{metadata_map}{The metadata mapping data frame.}
 
-\item{type_header}{Mapping file header (in quotation marks) of factor for 
-which you are testing for differences.}
+\item{type_header}{Mapping file header (in quotation marks) of the variable
+to test against. For categorical tests ('MW', 'KW', '2WNP', 'custom') this
+should be a factor column. For correlation tests ('spearman', 'pearson')
+and mixed effects models ('lmer') this should be a numeric column.}
 
-\item{filter_level}{[OPTIONAL] The minimum mean value needed in at least one.
-of the factor levels for a taxon to be retained in the analysis.}
+\item{filter_level}{[OPTIONAL] The minimum mean value needed in at least one
+of the factor levels for a taxon to be retained in the analysis.
+For correlation tests and 'lmer', each distinct value of the continuous variable is
+treated as a level, so a taxon is retained if it reaches this value in any
+one sample (or in the mean of samples sharing the same value).}
 
-\item{test_type}{[OPTIONAL]. If omitted, no test is performed and no p-values
-are reported. Otherwise, either 'MW', 'KW', or 'custom' (i.e. 
-Wilcoxon/Mann-Whitney U for 2 factor levels or Kruskal-Wallis for more than
-two factor levels). See details for custom test/model implementation.}
+\item{test_type}{[OPTIONAL] The statistical test to run. If omitted, no test
+is performed and means per group are returned. Options:
+\itemize{
+  \item \code{'MW'} — Wilcoxon/Mann-Whitney U test (2 factor levels only).
+  \item \code{'KW'} — Kruskal-Wallis test (2 or more factor levels).
+  \item \code{'2WNP'} — 2-way non-parametric test via rank-transformed LME
+    model. Requires \code{grouping_factor}.
+  \item \code{'spearman'} — Spearman rank correlation against a continuous
+    variable. Returns rho, p-value, Bonferroni and FDR corrections.
+  \item \code{'pearson'} — Pearson correlation against a continuous
+    variable. Returns r, p-value, Bonferroni and FDR corrections.
+  \item \code{'lmer'} — mixed effects model with a continuous variable as
+    the fixed effect and \code{grouping_factor} as a random intercept. Use
+    \code{family} and \code{ZI} to choose the type of model. See details.
+  \item \code{'custom'} — custom user-supplied test function.
+}}
 
-\item{grouping_factor}{[OPTIONAL] Used with 2-way tests.}
+\item{grouping_factor}{[OPTIONAL] Used with \code{'2WNP'} and \code{'lmer'}
+test types, and required for both. Mapping file header of the random effect,
+such as site or subject.}
 
-\item{custom_test_function}{[OPTIONAL] Name of custom test function.}
+\item{custom_test_function}{[OPTIONAL] Name of custom test function. The
+function must accept a numeric vector of taxon values and return a p-value.}
 
-\item{smry_fun}{[OPTIONAL] The function to summarize values by (Default:
-mean).}
+\item{smry_fun}{[OPTIONAL] The function to summarize values by for
+categorical tests (default: \code{mean}).}
 
 \item{out_fp}{[OPTIONAL] Test results output filepath. Written as a csv file.}
+
+\item{family}{[OPTIONAL] The type of model to use with
+\code{test_type = 'lmer'}. Either \code{'gaussian'} (default) for a linear
+mixed effects model, or \code{'beta'} for a mixed effects beta regression,
+which is designed for proportions.}
+
+\item{ZI}{[OPTIONAL] Whether to use a zero-inflated model (default:
+\code{FALSE}). Only used with \code{family = 'beta'}.}
+
+\item{min_reads}{[OPTIONAL] Keep only taxa with at least this many total
+reads. This requires a taxa summary of read counts, made using
+\code{summarize_taxonomy(relative = FALSE)}.}
+
+\item{min_percent_rel_abund}{[OPTIONAL] Keep only taxa whose mean relative
+abundance across samples is at least this value, as a percentage (0-100).}
+
+\item{min_samples}{[OPTIONAL] Keep only taxa that are present in at least this
+many samples.}
+
+\item{min_percent_samples}{[OPTIONAL] Keep only taxa that are present in at
+least this percentage of samples (0-100).}
 }
 \description{
-Function to show contributions of specific taxa to variation among 
-  communities using Mann-Whitney (2 factor levels), Kruskal-Wallis (more than
-  2) tests, or more complex models.
+Function to show contributions of specific taxa to variation
+  among communities. Supports categorical tests (Mann-Whitney for 2 factor
+  levels, Kruskal-Wallis for more than 2, or more complex models), and
+  correlation tests (Spearman or Pearson) or mixed effects models (linear or
+  beta regression) against a continuous metadata variable. All tests correct for multiple comparisons using Bonferroni and
+  FDR corrections.
+}
+\details{
+Taxa must pass all of the filters that are provided. Filtering is
+  done before testing, so removed taxa do not count toward the multiple
+  comparison corrections.
+
+  With \code{test_type = 'lmer'}, the model for each taxon is
+  \code{abundance ~ type_header + (1 | grouping_factor)}. The linear model is
+  fit using the lmerTest package, with p values based on Satterthwaite's
+  method. Beta regression is fit using the glmmTMB package with a logit link,
+  with p values based on Wald tests. The results include:
+  \itemize{
+    \item \code{estimate} — the slope: the change in abundance (gaussian) or
+      in the log odds of abundance (beta) per one unit of the variable.
+    \item \code{std_error} — the standard error of the slope.
+    \item \code{note} — any problem with the model for that taxon. A 'singular
+      fit' means that the random effect explained little or no variation. Taxa
+      that could not be tested have NA values and do not count toward the
+      multiple comparison corrections.
+  }
+  Beta regression requires relative abundances, as made by default by
+  \code{\link{summarize_taxonomy}}. Before running it, the sum of each sample
+  is checked. Fractions (sums of 1, or less if taxa were filtered out) are
+  used as is, percentages (sums of 100) are converted to fractions, and
+  anything else, such as read counts, gives an error.
+
+  Beta regression cannot use values of exactly 0, so taxa with any zeros are
+  only tested if \code{ZI = TRUE}. The zero-inflated model estimates one
+  overall probability of a taxon being absent. The slope and p value describe
+  how abundance changes where the taxon is present, not whether it is present.
+
+  Be careful with zero-inflated models of taxa that are absent from many
+  samples. The slope is estimated from only the samples where the taxon is
+  present, and with few samples the p values tend to be too small. Filtering
+  out these taxa is recommended, for example \code{min_percent_samples = 75}
+  for datasets with around 30 samples.
 }
 \examples{
 ts = summarize_taxonomy(fruits_veggies, level = 2)
@@ -60,5 +148,25 @@ taxa_summary_by_sample_type(
   type_header = 'Farm_type', filter_level = 0.03,
   test_type = '2WNP', grouping_factor = 'Sample_type'
 )
+# Spearman correlation of phylum relative abundances with a numeric variable
+\dontrun{
+fruits_veggies$map_loaded$pH = rnorm(nrow(fruits_veggies$map_loaded))
+taxa_summary_by_sample_type(
+  ts, metadata_map = fruits_veggies$map_loaded,
+  type_header = 'pH', test_type = 'spearman'
+)
+# linear mixed effects model with sample type as a random effect
+taxa_summary_by_sample_type(
+  ts, metadata_map = fruits_veggies$map_loaded,
+  type_header = 'pH', test_type = 'lmer', grouping_factor = 'Sample_type',
+  min_percent_samples = 75
+)
+# zero-inflated beta regression
+taxa_summary_by_sample_type(
+  ts, metadata_map = fruits_veggies$map_loaded,
+  type_header = 'pH', test_type = 'lmer', grouping_factor = 'Sample_type',
+  family = 'beta', ZI = TRUE, min_percent_samples = 75
+)
+}
 }
 \concept{Taxonomy-based analyses}

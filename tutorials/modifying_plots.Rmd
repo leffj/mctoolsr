@@ -25,7 +25,7 @@ Next, plot diversity using function defaults.
 plot_diversity(fv_rar, 'Sample_type', 'shannon')
 ```
 
-If you want to change plot attributes (like colors), one option is to plot diveristy using the  function defaults, store to a new variable and then use ggplot2 functions to modify attributes.
+If you want to change plot attributes (like colors), one option is to plot diversity using the  function defaults, store to a new variable and then use ggplot2 functions to modify attributes.
 ```{r eval=FALSE}
 # need to load ggplot2 package (install first if needed)
 # install.packages('ggplot2')

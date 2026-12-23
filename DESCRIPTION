@@ -1,10 +1,12 @@
 Package: mctoolsr
 Type: Package
 Title: Microbial Community Data Analysis Tools
-Version: 0.1.1.9
-Date: 2022-08-02
+Version: 2.0.0
+Date: 2026-12-23
 Authors@R: c(person("Jonathan W.", "Leff", email = "jonathan.leff@colorado.edu",
-                  role = c("aut", "cre")), person("Jeremy", "Diaz", email = "jeremy.diaz@colorado.edu", role = c("ctb")))
+                  role = c("aut", "cre")), person("Jeremy", "Diaz", email = "jeremy.diaz@colorado.edu", role = c("ctb")),
+                  person("Clifton P.", "Bueno de Mesquita",
+                  email = "cliff.buenodemesquita@colorado.edu", role = c("ctb")))
 Maintainer: Jonathan Leff <jonathan.leff@colorado.edu>
 URL: https://github.com/leffj/mctoolsr
 BugReports: https://github.com/leffj/mctoolsr/issues
@@ -16,23 +18,29 @@ Description: This package is intended to aid molecular microbial community
     is to simplify repetative tasks in R and to easily integrate with R code that
     you have already developed or will develop in the future.
 Depends:
-    R (>= 3.1.0)
+    R (>= 4.0.0)
 License: GPL-3
 Imports:
     biomformat,
-    dplyr,
-    ggplot2,
+    dplyr (>= 1.0.0),
+    ggplot2 (>= 3.4.0),
     tools,
-    reshape2,
-    vegan,
+    tidyr (>= 1.0.0),
+    rlang,
+    vegan (>= 2.6.0),
     nlme,
     grid,
-    scales
-Suggests:
-    VennDiagram (>= 1.6.15),
-    ggdendro,
+    scales,
     ape,
+    ggdendro,
+    VennDiagram (>= 1.6.15),
+    lme4,
+    lmerTest,
+    glmmTMB,
+    SummarizedExperiment
+Suggests:
     knitr,
+    rmarkdown,
     testthat,
     devtools
 LazyData: true

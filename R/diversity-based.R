@@ -47,7 +47,9 @@ plot_diversity = function(input, variable, metric){
   diversity = calc_diversity(input$data_loaded, metric)
   to_plot = data.frame(diversity, input$map_loaded[, variable])
   names(to_plot) = c(metric, variable)
-  ggplot2::ggplot(to_plot, ggplot2::aes_string(variable, metric, 
-                                               fill = variable)) +
+  x_sym  <- rlang::sym(variable)
+  y_sym  <- rlang::sym(metric)
+  ggplot2::ggplot(to_plot, ggplot2::aes(x = !!x_sym, y = !!y_sym, 
+                                        fill = !!x_sym)) +
     ggplot2::geom_boxplot() + ggplot2::theme_bw() + ggplot2::xlab('')
 }
